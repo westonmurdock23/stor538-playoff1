@@ -1,0 +1,129 @@
+```{r, message=F, warning=F}
+rm(list=ls())
+setwd("~/Desktop/P1")
+library(tidyverse)
+library(readxl)
+library(MASS)
+library(broom)
+
+library(kableExtra)
+library(stargazer)
+
+bldr = read.csv("bldr.csv")
+bldr_agg = read.csv("bldr_agg.csv")
+```
+
+```{r}
+bldr$zone = as.factor(bldr$zone)
+bldr$top = as.factor(bldr$top)
+
+bldr_agg$zone = as.factor(bldr_agg$zone)
+bldr_agg$top = as.factor(bldr_agg$top)
+```
+
+### model number of attempts with poisson regression
+
+```{r}
+att_mod = glm(attempt_tot ~ mean_maxreach + time, family = poisson, data = bldr_agg)
+summary(att_mod)
+
+pchisq(deviance(att_mod),df.residual(att_mod))
+
+qqnorm(residuals(att_mod))
+qqline(residuals(att_mod))
+
+plot(residuals(att_mod) ~ predict(att_mod, type = "link"), xlab = expression(hat(eta)), ylab = "Deviance residuals")
+```
+
+Deviance residuals appear randomly distributed. Residuals are mostly normal. Interp: log of expected count of total attempts made (not necessarily total attempts to acheve a top)
+
+### model max hold reached
+
+```{r}
+full = lm(mean_maxreach ~ mean_lhr + mean_rhr + mean_lfr + mean_rfr + attempt_tot + zones + time, data = bldr_agg)
+
+
+stepAIC(full, k = 2, trace = F)
+
+hold_mod = lm(formula = mean_maxreach ~ mean_rhr + attempt_tot + zones , data = bldr_agg)
+
+hold_mod_time = lm(formula = mean_maxreach ~ mean_rhr + attempt_tot + zones + time, data = bldr_agg)
+
+anova(hold_mod, hold_mod_time)
+
+summary(hold_mod)
+plot(hold_mod)
+```
+
+this model looks decent. time is not better so we drop.
+
+```{r message=FALSE, results='asis', warning=F}
+stargazer(hold_mod, type = "html")
+```
+
+### model top (yes/no)
+
+binomial agg approach
+
+```{r}
+
+full_glm = glm(top ~ mean_lhr + mean_rhr + mean_lfr + mean_rfr + attempt_tot + zones + time + mean_maxreach, family = binomial, data = bldr_agg)
+
+stepAIC(full_glm, k = 2, trace = F)
+
+toped_mod = glm(top ~ attempt_tot, family = binomial, data = bldr_agg)
+
+best_top = glm(formula = top ~ mean_rfr + attempt_tot + mean_maxreach, family = binomial, data = bldr_agg)
+
+summary(best_top)
+
+plot(best_top)
+```
+
+
+```{r message=FALSE, results='asis'}
+stargazer(
+  best_top,
+  type = "html",
+  title = "Achieved Top, Binomial Logistic Model"
+)
+```
+
+
+```{r, message=FALSE, results='asis', echo=F}
+stargazer(
+  att_mod,
+  type = "html",
+  title = "Number of Attempts. Poisson Regression.",
+  dep.var.labels = "Attempts",
+  covariate.labels = c("Mean highest hold reached", "Time on well (seconds)")
+)
+```
+
+```{r, message=FALSE, results='asis', echo=F}
+hold_mod = lm(formula = mean_maxreach ~ mean_rhr + attempt_tot + zones , data = bldr_agg)
+
+stargazer(hold_mod, 
+          type = "html",
+          title = "Average highest hold reached, linear model",
+          dep.var.labels = c("Mean max hold reached"),
+          covariate.labels = c("Mean Right hand adjustments", "Total attempts", "Number of zones")
+          )
+```
+
+
+
+```{r, message=FALSE, results='asis', echo=F}
+
+
+best_top = glm(formula = top ~ mean_rfr + attempt_tot + mean_maxreach, family = binomial, data = bldr_agg)
+
+stargazer(best_top, 
+          type = "html", 
+          title = "Successful Top. Binomial model.",
+          dep.var.labels = c("Top (yes/no)"),
+          covariate.labels = c("Mean Right foot adjustments", "Total Attempts", "Mean highest hold")
+          )
+```
+
+

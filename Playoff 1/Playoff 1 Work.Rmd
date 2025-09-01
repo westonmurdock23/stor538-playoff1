@@ -1,0 +1,444 @@
+---
+title: "Playoff 1 Work"
+output: html_notebook
+---
+
+## Library Imports
+```{r message=FALSE, warning=FALSE}
+library(readr) # Data Reading
+library(car) # VIF Calculation
+library(Stat2Data) # Textbook
+library(leaps) # Model Selection
+library(corrplot) # Correlation Plot
+library(polynom) # Polynomial Models
+library(bestglm) # Logistic Regression Model Selection
+library(MASS) # Better Logistic Regression Model Selection
+library(dplyr) # Piping Syntax
+library(gmodels) # Contrasts
+
+logit = function(B0, B1, x)
+{
+  exp(B0+B1*x)/(1+exp(B0+B1*x))
+}
+
+# mat : is a matrix of data
+# ... : further arguments to pass to the native R cor.test function
+cor.mtest <- function(mat, ...) {
+    mat <- as.matrix(mat)
+    n <- ncol(mat)
+    p.mat<- matrix(NA, n, n)
+    diag(p.mat) <- 0
+    for (i in 1:(n - 1)) {
+        for (j in (i + 1):n) {
+            tmp <- cor.test(mat[, i], mat[, j], ...)
+            p.mat[i, j] <- p.mat[j, i] <- tmp$p.value
+        }
+    }
+  colnames(p.mat) <- rownames(p.mat) <- colnames(mat)
+  p.mat
+}
+```
+
+## Importing Data
+```{r}
+bldr = read_csv("bldr.csv", show_col_types=FALSE)
+bldr_agg = read_csv("bldr_agg.csv", show_col_types=FALSE)
+metrics_person = read_csv("metrics_per_person.csv", show_col_types=FALSE)
+metrics_wall = read_csv("metrics_per_year_location.csv", show_col_types=FALSE)
+```
+
+## Summary Statistics
+```{r}
+head(bldr)
+summary(bldr)
+```
+
+```{r}
+head(bldr_agg)
+summary(bldr_agg)
+```
+
+```{r}
+head(metrics_person)
+summary(metrics_person)
+```
+
+```{r}
+head(metrics_wall)
+summary(metrics_wall)
+```
+
+```{r}
+bldr_num = subset(bldr, select=-c(climber, loc, name, climb_id))
+bldr_cor = cor(na.omit(bldr_num))
+bldr_cor_p = cor.mtest(bldr_cor)
+
+col <- colorRampPalette(c("#BB4444", "#EE9988", "#FFFFFF", "#77AADD", "#4477AA"))
+corrplot(bldr_cor, method="color", col=col(200),  
+         type="upper", order="hclust", 
+         addCoef.col = "black", # Add coefficient of correlation
+         tl.col="black", tl.srt=45, #Text label color and rotation
+         # Combine with significance
+         p.mat = bldr_cor_p, sig.level = 0.01, insig = "blank", 
+         # hide correlation coefficient on the principal diagonal
+         diag=FALSE 
+         )
+```
+
+```{r}
+bldr_agg_num = subset(bldr_agg, select=-c(climb_id))
+bldr_agg_cor = round(cor(na.omit(bldr_agg_num)), 2)
+bldr_agg_cor_p = cor.mtest(bldr_agg_cor)
+
+col <- colorRampPalette(c("#BB4444", "#EE9988", "#FFFFFF", "#77AADD", "#4477AA"))
+corrplot(bldr_agg_cor, method="color", col=col(200),  
+         type="upper", order="hclust", 
+         addCoef.col = "black", # Add coefficient of correlation
+         tl.col="black", tl.srt=45, #Text label color and rotation
+         # Combine with significance
+         p.mat = bldr_agg_cor_p, sig.level = 0.01, insig = "blank", 
+         # hide correlation coefficient on the principal diagonal
+         diag=FALSE 
+         )
+```
+
+```{r}
+metrics_person_num = subset(metrics_person, select=-c(Name))
+metrics_person_cor = round(cor(na.omit(metrics_person_num)), 2)
+metrics_person_cor_p = cor.mtest(metrics_person_cor)
+
+col <- colorRampPalette(c("#BB4444", "#EE9988", "#FFFFFF", "#77AADD", "#4477AA"))
+corrplot(metrics_person_cor, method="color", col=col(200),  
+         type="upper", order="hclust", 
+         addCoef.col = "black", # Add coefficient of correlation
+         tl.col="black", tl.srt=45, #Text label color and rotation
+         # Combine with significance
+         p.mat = metrics_person_cor_p, sig.level = 0.01, insig = "blank", 
+         # hide correlation coefficient on the principal diagonal
+         diag=FALSE 
+         )
+```
+
+```{r}
+metrics_wall_num = subset(metrics_wall, select=-c(Name))
+metrics_wall_cor = round(cor(na.omit(metrics_wall_num)), 2)
+metrics_wall_cor_p = cor.mtest(metrics_wall_cor)
+
+col <- colorRampPalette(c("#BB4444", "#EE9988", "#FFFFFF", "#77AADD", "#4477AA"))
+corrplot(metrics_wall_cor, method="color", col=col(200),  
+         type="upper", order="hclust", 
+         addCoef.col = "black", # Add coefficient of correlation
+         tl.col="black", tl.srt=45, #Text label color and rotation
+         # Combine with significance
+         p.mat = metrics_wall_cor_p, sig.level = 0.01, insig = "blank", 
+         # hide correlation coefficient on the principal diagonal
+         diag=FALSE 
+         )
+```
+
+
+## Models
+
+# Logistic Regression on Top By Attempt
+```{r}
+binom_top1 = glm(top~attempt+lhr+rhr+lfr+rfr+time_on+factor(climber), family=binomial, data=bldr)
+summary(binom_top1)
+```
+
+```{r}
+B0 = summary(binom_top1)$coefficients[1]
+B1 = summary(binom_top1)$coefficients[2]
+
+plot(jitter(top, amount=0.1)~jitter(rfr, amount=0.1), data=bldr)
+curve(logit(B0, B1, x), add=TRUE)
+```
+
+```{r}
+binom_top2 = glm(top~lhr+rhr+lfr+rfr+time_on, family=binomial, data=bldr)
+summary(binom_top2)
+```
+
+```{r}
+full = glm(top~.-height-max_reach, family=binomial, data=bldr)
+none = glm(top~1, family=binomial, data=bldr)
+top_stepwise = stepAIC(none, scope=list(upper=full), direction="both", trace=FALSE)
+summary(top_stepwise)
+```
+
+```{r}
+binom_top = glm(top ~ rfr + time_on, family=binomial, data=bldr)
+summary(binom_top)
+```
+
+
+# Logistic Regression on Top Aggregated
+```{r}
+binom_top_agg1 = glm(top~attempt_tot+mean_lhr+mean_rhr+mean_lfr+mean_rfr+time, family=binomial, data=bldr_agg)
+summary(binom_top_agg1)
+```
+
+```{r}
+B0 = summary(binom_top_agg1)$coefficients[1]
+B1 = summary(binom_top_agg1)$coefficients[2]
+
+plot(jitter(top, amount=0.1)~jitter(attempt_tot, amount=0.1), data=bldr_agg)
+curve(logit(B0, B1, x), add=TRUE)
+```
+
+# Number of Attempts (Poisson Regression)
+```{r}
+hist(bldr_agg$attempt_tot, breaks=0:max(bldr_agg$attempt_tot))
+```
+
+```{r}
+hist(log(bldr_agg$attempt_tot))
+```
+
+
+```{r}
+pois_att1 = glm(attempt_tot~mean_lhr+sd_lhr+mean_rhr+sd_rhr+mean_lfr+sd_lfr+mean_rfr+sd_rfr+mean_maxreach+sd_maxreach, family=poisson, data=bldr_agg)
+summary(pois_att1)
+```
+
+```{r}
+plot(pois_att1)
+```
+
+```{r}
+pois_full = glm(attempt_tot~., family=poisson, data=bldr_agg)
+pois_none = glm(attempt_tot~1, family=poisson, data=bldr_agg)
+pois_att_step = stepAIC(pois_none, scope=list(upper=pois_full), direction="both", trace=FALSE)
+summary(pois_att_step)
+```
+
+```{r}
+plot(pois_att_step)
+```
+
+```{r}
+pois_att2 = glm(attempt_tot~top+mean_maxreach+mean_lhr, family=poisson, data=bldr_agg)
+summary(pois_att2)
+```
+
+```{r}
+pois_att3 = glm(attempt_tot~top+mean_maxreach, family=poisson, data=bldr_agg)
+summary(pois_att3)
+```
+
+```{r}
+plot(pois_att3)
+```
+
+# Number of Attempts (Linear Regression)
+
+```{r}
+attempts_full = lm(attempt_tot~.-climb_id, data=bldr_agg)
+attempts_none = lm(attempt_tot~1, data=bldr_agg)
+attempts_step = stepAIC(attempts_none, scope=list(upper=attempts_full), direction="both", trace=FALSE)
+summary(attempts_step)
+```
+
+```{r}
+plot(attempts_step)
+```
+
+```{r}
+attempts_full_log = lm(log(attempt_tot)~.-climb_id, data=bldr_agg)
+attempts_none_log = lm(log(attempt_tot)~1, data=bldr_agg)
+attempts_step_log = stepAIC(attempts_none_log, scope=list(upper=attempts_full_log), direction="both", trace=FALSE)
+summary(attempts_step_log)
+```
+
+```{r}
+plot(attempts_step_log)
+```
+
+# Predicting Top from Attempt 1
+```{r}
+att_1 = subset(bldr, attempt == 1)
+att_1 = att_1[order(att_1$climb_id),]
+att_1$zoned = ifelse(bldr_agg[order(bldr_agg$climb_id),]$zones > 0, 1, 0)
+att_1$topped = bldr_agg[order(bldr_agg$climb_id),]$top
+head(att_1)
+```
+
+```{r}
+table(att_1$zone, att_1$zoned)
+```
+
+```{r}
+table(att_1$zone, att_1$topped)
+```
+
+```{r}
+table(att_1$zoned, att_1$topped)
+```
+
+```{r}
+att_1_mod1 = glm(topped~height+lhr+time_on+max_reach+zone, family=binomial, data=att_1)
+summary(att_1_mod1)
+```
+
+```{r}
+att_1_none = glm(topped~1, family=binomial, data=att_1)
+att_1_full = glm(topped~.-height, family=binomial, data=att_1)
+att_1_step = stepAIC(att_1_none, scope=list(upper=att_1_full), direction="both", trace=TRUE)
+summary(att_1_step)
+```
+
+```{r}
+att_1_zone1 = glm(zoned~lhr+max_reach, family=binomial, data=att_1)
+summary(att_1_zone1)
+```
+
+```{r}
+att_1_none2 = glm(zoned~1, family=binomial, data=att_1)
+att_1_full2 = glm(zoned~.-height-topped-loc-climb_id-zone, family=binomial, data=att_1)
+att_1_step2 = stepAIC(att_1_none2, scope=list(upper=att_1_full2), direction="both", trace=TRUE)
+summary(att_1_step2)
+```
+
+```{r}
+plot(att_1_step2)
+```
+
+```{r}
+B0 = summary(att_1_step2)$coefficients[1]
+B1 = summary(att_1_step2)$coefficients[2]
+
+plot(jitter(zoned, amount=0.1)~jitter(max_reach, amount=0.1), data=att_1)
+curve(logit(B0, B1, x), add=TRUE)
+```
+
+```{r}
+att_1_zone2 = glm(zoned~max_reach, family=binomial, data=att_1)
+summary(att_1_zone2)
+```
+
+```{r}
+plot(att_1_zone2)
+```
+
+```{r}
+B0 = summary(att_1_zone2)$coefficients[1]
+B1 = summary(att_1_zone2)$coefficients[2]
+
+plot(jitter(zoned, amount=0.1)~jitter(max_reach, amount=0.1), data=att_1)
+curve(logit(B0, B1, x), add=TRUE)
+```
+
+```{r}
+att_1_2 = subset(att_1, att_1$zone != 1)
+head(att_1_2)
+```
+
+```{r}
+table(att_1_2$zone, att_1_2$zoned)
+```
+
+```{r}
+att_1_2zone1 = glm(zoned~max_reach+lhr+lfr+rhr+rfr+time_on, family=binomial, data=att_1_2)
+summary(att_1_2zone1)
+```
+
+```{r}
+att_1_2zone2 = glm(zoned~max_reach+rfr+time_on, family=binomial, data=att_1_2)
+summary(att_1_2zone2)
+```
+# First Attempt Max Reach to Zoned Model
+
+```{r}
+att_1_2zone3 = glm(zoned~max_reach, family=binomial, data=att_1_2)
+summary(att_1_2zone3)
+```
+
+```{r}
+anova(att_1_2zone3, test="Chisq")
+```
+
+```{r}
+plot(att_1_2zone3)
+```
+
+```{r}
+B0_zone = summary(att_1_2zone3)$coefficients[1]
+B1_zone = summary(att_1_2zone3)$coefficients[2]
+
+plot(jitter(zoned, amount=0.1)~jitter(max_reach, amount=0.1), data=att_1_2)
+curve(logit(B0_zone, B1_zone, x), add=TRUE)
+```
+
+```{r}
+pi = logit(B0_zone, B1_zone, att_1_2$max_reach)
+odds = pi/(1-pi)
+plot(log(odds)~att_1_2$max_reach)
+abline(B0_zone, B1_zone)
+```
+
+
+```{r}
+x_opt = (log(1) - B0_zone)/B1_zone
+x_opt
+table(ifelse(att_1_2$max_reach > x_opt, 1, 0), att_1_2$zoned)
+(9+18)/43
+att_1_1 = subset(att_1, att_1$zone == 1)
+table(ifelse(att_1_1$max_reach > x_opt, 1, 0), att_1_1$zoned)
+```
+
+```{r}
+att_1_2top1 = glm(topped~max_reach+lfr+lhr+rfr+rhr+time_on, family=binomial, data=att_1_2)
+summary(att_1_2top1)
+```
+
+```{r}
+att_1_2top2 = glm(topped~max_reach+rhr+time_on, family=binomial, data=att_1_2)
+summary(att_1_2top2)
+```
+
+```{r}
+att_1_2top3 = glm(topped~rhr, family=binomial, data=att_1_2)
+summary(att_1_2top3)
+```
+
+```{r}
+plot(att_1_2top3)
+```
+
+```{r}
+B0 = summary(att_1_2top3)$coefficients[1]
+B1 = summary(att_1_2top3)$coefficients[2]
+
+plot(jitter(topped, amount=0.1)~jitter(rhr, amount=0.1), data=att_1_2)
+curve(logit(B0, B1, x), add=TRUE)
+```
+
+## ANOVA
+```{r}
+bldr_agg$zoned = ifelse(bldr_agg$zones > 0, 1, 0)
+```
+
+```{r}
+climber_aov = aov(zoned~climb_id)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
